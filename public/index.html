@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clinic Desk</title>
+<style>
+:root{--bg:#f3f7f6;--card:#fff;--ink:#102a2c;--accent:#0b6e69;--line:#c5d8d5;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b1c;--card:#172829;--ink:#e6f2f0;--accent:#5cc8bd;--line:#2f4a4b}}
+body{margin:0 auto;max-width:40rem;padding:1rem;background:var(--bg);color:var(--ink);font:1rem/1.6 system-ui,sans-serif}
+input,textarea,button{font:inherit;box-sizing:border-box;width:100%;margin:.3rem 0;padding:.7rem;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--accent);color:var(--bg);font-weight:600}
+article{background:var(--card);border-left:4px solid var(--accent);padding:1rem;margin:1rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+[type=checkbox]{width:auto}.warn{font-weight:600}
+</style></head><body>
+<h1>Clinic Desk</h1>
+<p class="warn">Emergency? Call your local emergency number. AI guidance is not a diagnosis. Only a doctor can prescribe.</p>
+<form id="auth">
+  <input name="name" placeholder="Name (new accounts only)">
+  <input name="email" type="email" placeholder="Email" required>
+  <input name="password" type="password" placeholder="Password (10+ characters)" required>
+  <button value="login">Log in</button><button value="register">Create account</button>
+</form>
+<main id="app" hidden>
+  <form id="ask">
+    <input name="age" type="number" min="18" placeholder="Age" required>
+    <input name="allergies" placeholder="Allergies (or “none”)" required>
+    <input name="medicines" placeholder="Current medicines (or “none”)" required>
+    <textarea name="symptoms" rows="5" placeholder="What’s wrong, and since when?" required></textarea>
+    <label><input type="checkbox" name="consent" required> I agree that my details are processed by Google’s AI and reviewed by a doctor.</label>
+    <button>Get guidance and send to a doctor</button>
+  </form>
+  <div id="list"></div>
+  <button id="out">Log out</button>
+</main>
+<p id="msg" role="status"></p>
+<script>
+const $ = s => document.querySelector(s);
+async function api(path, body) {
+  const r = await fetch('/api/' + path, body && { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(d.error || 'Something went wrong. Try again.');
+  return d;
+}
+const el = (tag, t) => Object.assign(document.createElement(tag), { textContent: t || '' });
+async function show() {
+  const me = await api('me'), rows = await api('consults'), doc = me.role === 'doctor';
+  $('#auth').hidden = true; $('#app').hidden = false; $('#ask').hidden = doc;
+  $('#list').replaceChildren(...rows.map(c => {
+    const a = el('article', `#${c.id} ${c.status}${doc ? `\nPatient: ${c.patient}, age ${c.age}\nAllergies: ${c.allergies}\nMedicines: ${c.medicines}` : ''}\n\nSymptoms: ${c.symptoms}\n\nAI guidance: ${c.ai_advice}`);
+    if (c.status === 'reviewed') a.append(el('p', `Doctor’s note: ${c.doctor_note}\nPrescription: ${c.prescription || 'None'}${c.doctor ? `\nDr. ${c.doctor}, license ${c.license_no}` : ''}`));
+    else if (doc) {
+      const note = el('textarea'), rx = el('textarea'), btn = el('button', 'Send review');
+      note.placeholder = 'Note to patient'; rx.placeholder = 'Prescription (optional): drug, dose, frequency, duration';
+      btn.onclick = () => run(() => api(`consults/${c.id}/review`, { note: note.value, prescription: rx.value }));
+      a.append(note, rx, btn);
+    }
+    return a;
+  }));
+}
+async function run(action) {
+  $('#msg').textContent = 'Working…';
+  try { await action(); await show(); $('#msg').textContent = ''; }
+  catch (e) { $('#msg').textContent = e.message; }
+}
+$('#auth').onsubmit = e => { e.preventDefault(); run(() => api(e.submitter.value, Object.fromEntries(new FormData(e.target)))); };
+$('#ask').onsubmit = e => { e.preventDefault(); const f = e.target; run(async () => { await api('consults', { ...Object.fromEntries(new FormData(f)), consent: true }); f.reset(); }); };
+$('#out').onclick = async () => { await api('logout', {}); location.reload(); };
+show().catch(() => {});
+</script></body></html>
